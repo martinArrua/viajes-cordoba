@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comparador de viajes Córdoba</title>
+<meta name="description" content="Compará el precio estimado de Uber, DiDi y Cabify en Córdoba capital.">
+<meta name="theme-color" content="#bfe3ee">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d6127e'/%3E%3Cpath d='M7 20l3-8h12l3 8v4h-3v-2H10v2H7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#123340);--ink:light-dark(#13242e,#e6eef0);--mute:light-dark(#4d5f68,#9fb2ba);--mag:light-dark(#d6127e,#ff4fae);--card:light-dark(#ffffff,#132a35);--line:light-dark(#d9d6c4,#24414e)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sea);padding:28px 16px 20px}
+.w{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0 0 6px;font-weight:800}
+h2{font-size:22px;margin:0 0 10px;font-weight:800}
+header p{margin:0;color:var(--mute);max-width:65ch}
+main{padding:20px 16px 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+@media(min-width:860px){.grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+select,input{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fld{display:flex;gap:8px}
+.fld input{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{margin:0;font-weight:600;display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:44px;cursor:pointer;background:var(--bg)}
+.chips input{width:auto;min-height:0;accent-color:var(--mag)}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+button.go{background:var(--mag);border-color:var(--mag);color:#fff;width:100%;margin-top:16px;font-size:18px}
+.found{font-size:13px;color:var(--mute);margin-top:4px}
+.found select{min-height:36px;font-size:14px;margin-top:4px;padding:4px 8px}
+.err{color:var(--mag)}
+.trip{display:flex;flex-wrap:wrap;gap:6px 22px;margin:4px 0 14px;color:var(--mute)}
+.trip b{color:var(--ink);font-size:22px;font-weight:800}
+.res{display:grid;gap:14px}
+.app{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+.app .n{font-weight:800}
+.bar{min-width:max-content;height:34px;border-radius:8px;display:flex;align-items:center;padding:0 10px;color:#fff;font-weight:800;white-space:nowrap}
+.app a{font-weight:700;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:44px;display:flex;align-items:center}
+.app .note{grid-column:2/4;font-size:13px;color:var(--mute);margin-top:-4px}
+.best{color:var(--mag);font-weight:800}
+#map{height:min(60vh,460px);border-radius:14px;border:1px solid var(--line);z-index:0}
+small,.small{font-size:13px;color:var(--mute)}
+details{margin-top:20px}
+summary{cursor:pointer;font-weight:800;font-size:18px;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{padding:6px;text-align:start;border-bottom:1px solid var(--line)}
+td input{min-width:80px}
+a{color:var(--mag)}
+footer{padding:0 16px 30px}
+@media(prefers-reduced-motion:no-preference){.bar{transition:width .3s}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>¿Cuánto me sale el viaje?</h1>
+<p>Escribí una dirección o un lugar de Córdoba capital. Te muestro un precio aproximado en Uber, DiDi y Cabify, y un botón para abrir cada app y ver el precio real.</p>
+</div></header>
+<main class="w">
+<div class="grid">
+<form class="panel" id="f">
+<label for="from">Desde</label>
+<div class="fld"><input id="from" list="lugares" autocomplete="off" enterkeyhint="next" placeholder="Ej: Av. Colón 1200 o Nueva Córdoba"><button type="button" id="gps">📍 Acá</button></div>
+<div class="found" id="fromF"></div>
+<label for="to">Hasta</label>
+<input id="to" list="lugares" autocomplete="off" enterkeyhint="go" placeholder="Ej: Aeropuerto o Obispo Trejo 300">
+<div class="found" id="toF"></div>
+<datalist id="lugares"></datalist>
+<label>Horario</label>
+<div class="chips" id="hora">
+<label><input type="radio" name="h" value="1.3" checked> Normal</label>
+<label><input type="radio" name="h" value="1.7"> Hora pico</label>
+<label><input type="radio" name="h" value="1.05"> Noche</label>
+</div>
+<label for="dem">Demanda (tarifa dinámica)</label>
+<select id="dem"><option value="1">Normal</option><option value="1.3">Algo alta (lluvia, viernes)</option><option value="1.7">Muy alta (fin de recital, feriado)</option></select>
+<button class="go" id="go">Comparar precios</button>
+</form>
+<section class="panel">
+<h2 id="tt">Precio estimado</h2>
+<div class="trip" id="trip">Escribí origen y destino y tocá Comparar.</div>
+<div class="res" id="res"></div>
+<p class="small">Es una estimación, no el precio que te va a cobrar la app. El precio real depende de la demanda del momento, promos y tu cuenta. Confirmalo siempre en la app.</p>
+</section>
+</div>
+<section class="panel" style="margin-top:20px">
+<div id="map"></div>
+<small>Recorrido por calles calculado con OpenStreetMap. Tocá el mapa para poner ahí el destino.</small>
+</section>
+<details class="panel">
+<summary>Tarifas que uso (editables)</summary>
+<p class="small">Cabify: valores "desde" publicados en <a href="https://cabify.com/ar/tarifas/cordoba">su tabla de tarifas para Córdoba</a>. Uber y DiDi no publican tarifas para Córdoba: los valores de la tabla son supuestos (Uber 5% y DiDi 12% por debajo de Cabify). Ajustalos con lo que te cobran a vos en viajes reales y quedan guardados en este navegador.</p>
+<div class="scroll"><table><thead><tr><th>App</th><th>Bajada $</th><th>Por km $</th><th>Por minuto $</th><th>Mínimo $</th></tr></thead><tbody id="tar"></tbody></table></div>
+<button id="reset" type="button" style="margin-top:12px">Volver a los valores iniciales</button>
+</details>
+</main>
+<footer class="w small">Direcciones: <a href="https://nominatim.openstreetmap.org/">Nominatim</a>. Rutas: <a href="https://project-osrm.org/">OSRM</a>. Mapa © colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const P=[
+["Centro (Plaza San Martín)",-31.4166,-64.1838],["Nueva Córdoba",-31.4246,-64.1866],["Patio Olmos",-31.4205,-64.1880],["Terminal de Ómnibus",-31.4236,-64.1759],["Mercado Norte",-31.4110,-64.1850],["Parque Sarmiento",-31.4300,-64.1770],["Ciudad Universitaria",-31.4380,-64.1920],["Güemes",-31.4290,-64.1950],["Observatorio",-31.4220,-64.1980],["Alberdi",-31.4110,-64.2050],["Nuevocentro Shopping",-31.4105,-64.2075],["Hospital de Clínicas",-31.4095,-64.1990],["General Paz",-31.4080,-64.1650],["San Vicente",-31.4220,-64.1550],["Pueyrredón",-31.3960,-64.1570],["Alta Córdoba",-31.3950,-64.1800],["Marqués de Sobremonte",-31.3720,-64.1950],["Villa Cabrera",-31.3800,-64.2050],["Córdoba Shopping",-31.3780,-64.2110],["Urca",-31.3870,-64.2240],["Cerro de las Rosas",-31.3700,-64.2330],["Complejo Ferial",-31.3725,-64.2265],["Dinosaurio Mall (Rodríguez del Busto)",-31.3590,-64.2240],["Estadio Kempes",-31.3687,-64.2459],["Villa Belgrano",-31.3530,-64.2530],["Argüello",-31.3450,-64.2700],["Valle Escondido",-31.3600,-64.2900],["Los Boulevares",-31.3400,-64.1900],["Aeropuerto Taravella",-31.3236,-64.2080],["Barrio Jardín",-31.4570,-64.1830],["Villa El Libertador",-31.4740,-64.2220],["Manantiales",-31.4760,-64.2390],["Cofico",-31.3980,-64.1780],["San Martín",-31.3960,-64.1920],["Yofre",-31.3980,-64.1650],["Juniors",-31.4180,-64.1620],["Crisol",-31.4300,-64.1650],["Maipú",-31.4300,-64.1500],["Los Plátanos",-31.4180,-64.1400],["Empalme",-31.4200,-64.1250],["Ituzaingó",-31.4300,-64.1150],["Villa Páez",-31.3980,-64.2120],["Alto Alberdi",-31.4050,-64.2150],["Parque Atlántica",-31.4100,-64.2250],["Las Palmas",-31.3900,-64.2400],["Quebrada de las Rosas",-31.4000,-64.2400],["Bella Vista",-31.4320,-64.2150],["Parque Vélez Sarsfield",-31.4400,-64.2000],["Plaza España",-31.4285,-64.1845],["Poeta Lugones",-31.3600,-64.2050],["Parque Chacabuco",-31.3550,-64.1800],["Granja de Funes",-31.3300,-64.2350],["Villa Rivera Indarte",-31.3200,-64.2680]
+].map(([n,a,o],i)=>({i,n,a,o}));
+const D={uber:{n:"Uber",c:"#000000",b:996,k:333,m:64,x:2328},didi:{n:"DiDi",c:"#e85a12",b:922,k:308,m:59,x:2156},cabify:{n:"Cabify",c:"#7145d6",b:1048,k:350,m:67,x:2450}};
+const F=["b","k","m","x"],$=i=>document.getElementById(i);
+const BOX="-64.33,-31.28,-64.03,-31.52";
+let T=JSON.parse(JSON.stringify(D));
+try{const s=JSON.parse(localStorage.getItem("tarifas-cba")||"null");if(s)for(const a in T)Object.assign(T[a],s[a]||{})}catch(e){}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const fmt=v=>"$"+(Math.round(v/10)*10).toLocaleString("es-AR");
+$("lugares").innerHTML=P.map(p=>`<option value="${esc(p.n)}">`).join("");
+$("tar").innerHTML=Object.keys(T).map(a=>`<tr><td><b>${T[a].n}</b></td>${F.map(f=>`<td><input id="t-${a}-${f}" type="number" inputmode="numeric" min="0" aria-label="${T[a].n} ${f}" value="${T[a][f]}"></td>`).join("")}</tr>`).join("");
+const nrm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/^\s*(barrio|b[°º]?\.?)\s+/,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+const local=t=>{const q=nrm(t);if(q.length<3)return null;return P.find(p=>nrm(p.n)===q)||P.find(p=>nrm(p.n).startsWith(q))||null};
+const hav=(p,q)=>{const r=Math.PI/180,dA=(q.a-p.a)*r,dO=(q.o-p.o)*r,h=Math.sin(dA/2)**2+Math.cos(p.a*r)*Math.cos(q.a*r)*Math.sin(dO/2)**2;return 12742*Math.asin(Math.sqrt(h))};
+const short=d=>{const a=d.address||{};const s=[a.road&&(a.road+(a.house_number?" "+a.house_number:"")),a.suburb||a.neighbourhood||a.city_district].filter(Boolean).join(", ");return s||d.display_name.split(",").slice(0,2).join(",")};
+const S={from:null,to:null},opts={from:[],to:[]},cache={};
+async function geo(t){
+const L=local(t);if(L)return[{n:L.n,a:L.a,o:L.o}];
+const k=nrm(t);if(cache[k])return cache[k];
+const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=ar&accept-language=es&viewbox=${BOX}&bounded=1&q=${encodeURIComponent(t)}`;
+const r=await fetch(u);if(!r.ok)throw new Error("geo");
+const j=await r.json();
+return cache[k]=j.map(d=>({n:short(d),a:+d.lat,o:+d.lon}));
+}
+function showF(id){
+const o=opts[id],el=$(id+"F");
+if(!S[id]){el.innerHTML="";return}
+el.innerHTML=o.length>1?`<label class="small" for="${id}S" style="margin:0">Encontré varias, elegí:</label><select id="${id}S">${o.map((x,i)=>`<option value="${i}"${x===S[id]?" selected":""}>${esc(x.n)}</option>`).join("")}</select>`:`✓ ${esc(S[id].n)}`;
+const sel=$(id+"S");if(sel)sel.addEventListener("change",()=>{S[id]=o[+sel.value];route()});
+}
+async function resolve(id){
+const t=$(id).value.trim();
+if(S[id]&&S[id].t===t)return S[id];
+if(!t){S[id]=null;opts[id]=[];showF(id);return null}
+$(id+"F").textContent="Buscando…";
+try{const o=await geo(t);o.forEach(x=>x.t=t);opts[id]=o;S[id]=o[0]||null;
+if(!S[id]){$(id+"F").innerHTML=`<span class="err">No encontré "${esc(t)}" en Córdoba. Probá con calle y número, o un barrio.</span>`;return null}
+showF(id);return S[id]}
+catch(e){$(id+"F").innerHTML=`<span class="err">No pude buscar la dirección. Revisá la conexión.</span>`;return null}
+}
+const HL=typeof L!=="undefined";
+let map=null,layer=null;
+if(HL){map=L.map("map",{scrollWheelZoom:false}).setView([-31.4166,-64.1838],12);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+layer=L.layerGroup().addTo(map)}else $("map").style.display="none";
+const pin=c=>L.circleMarker([0,0],{radius:9,color:"#fff",weight:3,fillColor:c,fillOpacity:1});
+let last=null;
+async function route(){
+const A=S.from,B=S.to;if(HL)layer.clearLayers();$("res").innerHTML="";
+if(!A||!B){$("tt").textContent="Precio estimado";$("trip").textContent=A||B?"Falta el otro punto.":"Escribí origen y destino y tocá Comparar.";return}
+$("tt").textContent=`${A.n} → ${B.n}`;$("trip").textContent="Calculando recorrido…";
+if(HL){pin("#13242e").setLatLng([A.a,A.o]).addTo(layer);pin("#d6127e").setLatLng([B.a,B.o]).addTo(layer)}
+let km,base,geom=null,real=true;
+try{const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${A.o},${A.a};${B.o},${B.a}?overview=full&geometries=geojson`);
+const j=await r.json();if(j.code!=="Ok")throw 0;km=j.routes[0].distance/1000;base=j.routes[0].duration/60;geom=j.routes[0].geometry.coordinates.map(([o,a])=>[a,o])}
+catch(e){real=false;km=hav(A,B)*1.35;base=km/30*60}
+if(HL){if(geom)L.polyline(geom,{color:"#d6127e",weight:5}).addTo(layer);else L.polyline([[A.a,A.o],[B.a,B.o]],{color:"#d6127e",weight:4,dashArray:"8 8"}).addTo(layer);
+map.fitBounds(L.latLngBounds([[A.a,A.o],[B.a,B.o]]).pad(.25))}
+last={A,B,km,base,real};price();
+}
+function price(){
+if(!last)return;const{A,B,km,base,real}=last;
+const tf=+document.querySelector('input[name=h]:checked').value,dm=+$("dem").value,mi=Math.max(3,base*tf);
+if(km<.05){$("trip").textContent="Origen y destino son el mismo lugar.";$("res").innerHTML="";return}
+$("trip").innerHTML=`<span><b>${km.toFixed(1)} km</b> ${real?"por calles":"aprox. (sin ruta)"}</span><span><b>${Math.round(mi)} min</b> aprox.</span>`;
+const r=Object.keys(T).map(a=>{const t=T[a];return{a,t,v:Math.max(t.x,t.b+km*t.k+mi*t.m)*dm}});
+const mx=Math.max(...r.map(x=>x.v)),mn=Math.min(...r.map(x=>x.v));
+const nick=s=>encodeURIComponent(s);
+const link={uber:`https://m.uber.com/ul/?action=setPickup&pickup[latitude]=${A.a}&pickup[longitude]=${A.o}&pickup[nickname]=${nick(A.n)}&dropoff[latitude]=${B.a}&dropoff[longitude]=${B.o}&dropoff[nickname]=${nick(B.n)}`,didi:"https://www.didiglobal.com/",cabify:"https://cabify.com/ar"};
+const note={uber:"Abre Uber con origen y destino cargados.",didi:"Abre DiDi: escribí el destino en la app.",cabify:"Abre Cabify: escribí el destino en la app."};
+$("res").innerHTML=r.sort((x,y)=>x.v-y.v).map(x=>`<div class="app"><span class="n">${x.t.n}${x.v===mn?'<br><span class="best">Más barato</span>':""}</span><div class="bar" style="width:${Math.max(45,x.v/mx*100)}%;background:${x.t.c}">${fmt(x.v*.9)} – ${fmt(x.v*1.15)}</div><a href="${link[x.a]}" target="_blank" rel="noopener">Abrir</a><span class="note">${note[x.a]}</span></div>`).join("");
+}
+$("f").addEventListener("submit",async e=>{e.preventDefault();$("go").disabled=true;try{await resolve("from");await resolve("to");await route()}finally{$("go").disabled=false}});
+for(const id of["from","to"])$(id).addEventListener("input",()=>{if(S[id]&&S[id].t!==$(id).value.trim()){S[id]=null;$(id+"F").textContent=""}});
+$("from").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("to").focus()}});
+$("gps").addEventListener("click",()=>{
+if(!navigator.geolocation){$("fromF").innerHTML='<span class="err">Tu navegador no da la ubicación.</span>';return}
+$("fromF").textContent="Buscando tu ubicación…";
+navigator.geolocation.getCurrentPosition(p=>{$("from").value="Mi ubicación";S.from={n:"Mi ubicación",a:p.coords.latitude,o:p.coords.longitude,t:"Mi ubicación"};opts.from=[S.from];showF("from");if($("to").value.trim())$("f").requestSubmit()},()=>{$("fromF").innerHTML='<span class="err">No pude obtener tu ubicación. Revisá el permiso del navegador.</span>'},{enableHighAccuracy:true,timeout:10000});
+});
+if(HL)map.on("click",e=>{const n=`Punto en el mapa (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`;$("to").value=n;S.to={n:"Punto en el mapa",a:e.latlng.lat,o:e.latlng.lng,t:n};opts.to=[S.to];showF("to");if(S.from)route()});
+$("hora").addEventListener("change",price);$("dem").addEventListener("change",price);
+$("tar").addEventListener("input",e=>{const[,a,f]=e.target.id.split("-");const v=parseFloat(e.target.value);if(!isNaN(v)){T[a][f]=v;try{localStorage.setItem("tarifas-cba",JSON.stringify(T))}catch(_){}price()}});
+$("reset").addEventListener("click",()=>{T=JSON.parse(JSON.stringify(D));try{localStorage.removeItem("tarifas-cba")}catch(_){}for(const a in T)for(const f of F)$(`t-${a}-${f}`).value=T[a][f];price()});
+}
+</script>
+</body>
+</html>

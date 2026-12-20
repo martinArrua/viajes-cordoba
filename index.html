@@ -92,8 +92,9 @@ footer{padding:0 16px 30px}
 </section>
 </div>
 <section class="panel" style="margin-top:20px">
+<div class="chips" id="modo" style="margin-bottom:10px"><span class="small" style="align-self:center">Tocar el mapa marca:</span><label><input type="radio" name="mm" value="to" checked> Destino</label><label><input type="radio" name="mm" value="from"> Origen</label></div>
 <div id="map"></div>
-<small>Recorrido por calles calculado con OpenStreetMap. Tocá el mapa para poner ahí el destino.</small>
+<small>Recorrido por calles calculado con OpenStreetMap. Las alturas son aproximadas (OpenStreetMap no tiene la numeración de Córdoba): si el punto no queda bien, tocá el mapa en el lugar exacto.</small>
 </section>
 <details class="panel">
 <summary>Tarifas que uso (editables)</summary>
@@ -123,11 +124,48 @@ const local=t=>{const q=nrm(t);if(q.length<3)return null;return P.find(p=>nrm(p.
 const hav=(p,q)=>{const r=Math.PI/180,dA=(q.a-p.a)*r,dO=(q.o-p.o)*r,h=Math.sin(dA/2)**2+Math.cos(p.a*r)*Math.cos(q.a*r)*Math.sin(dO/2)**2;return 12742*Math.asin(Math.sqrt(h))};
 const short=d=>{const a=d.address||{};const s=[a.road&&(a.road+(a.house_number?" "+a.house_number:"")),a.suburb||a.neighbourhood||a.city_district].filter(Boolean).join(", ");return s||d.display_name.split(",").slice(0,2).join(",")};
 const S={from:null,to:null},opts={from:[],to:[]},cache={};
+const NOM=`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=ar&accept-language=es&viewbox=${BOX}&bounded=1`;
+const C0={a:-31.4166,o:-64.1838},KX=95.0,KY=111.2,CUADRA=0.112;
+function byNumber(res,num,street){
+const segs=[];
+for(const d of res){const g=d.geojson;if(!g)continue;const ls=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[];for(const l of ls)segs.push(l.map(([o,a])=>({a,o})))}
+const pts=segs.flat();if(pts.length<2)return[];
+const A=pts.map(p=>p.a),O=pts.map(p=>p.o);
+const ew=(Math.max(...O)-Math.min(...O))*KX>(Math.max(...A)-Math.min(...A))*KY;
+const dd=p=>ew?(p.o-C0.o)*KX:(p.a-C0.a)*KY,km=num/100*CUADRA;
+const out=[];
+for(const sg of[-1,1]){
+const t=sg*km;let hit=null;
+for(const l of segs){for(let i=1;i<l.length&&!hit;i++){const p=l[i-1],q=l[i],u=dd(p)-t,v=dd(q)-t;if(u*v<=0&&u!==v){const f=u/(u-v);hit={a:p.a+(q.a-p.a)*f,o:p.o+(q.o-p.o)*f}}}if(hit)break}
+if(!hit){const side=pts.filter(p=>Math.sign(dd(p))===sg||Math.abs(dd(p))<.05).sort((x,y)=>Math.abs(dd(x))-Math.abs(dd(y)));
+const lo=side.filter(p=>Math.abs(dd(p))<=km).pop(),hi=side.find(p=>Math.abs(dd(p))>=km);
+if(lo&&hi&&Math.abs(dd(hi))-Math.abs(dd(lo))<4){const f=(km-Math.abs(dd(lo)))/((Math.abs(dd(hi))-Math.abs(dd(lo)))||1);hit={a:lo.a+(hi.a-lo.a)*f,o:lo.o+(hi.o-lo.o)*f}}
+else{const e=lo||hi;if(e&&Math.abs(Math.abs(dd(e))-km)<.4)hit={a:e.a,o:e.o}}}
+if(hit)out.push({n:`${street} ${num} (aprox.)`,a:hit.a,o:hit.o,w:pts.filter(p=>Math.sign(dd(p))===sg).length})}
+out.sort((x,y)=>y.w-x.w);
+if(out.length>1)out.forEach(x=>x.n+=ew?(x.o<C0.o?" – oeste":" – este"):(x.a<C0.a?" – sur":" – norte"));
+return out;
+}
 async function geo(t){
 const L=local(t);if(L)return[{n:L.n,a:L.a,o:L.o}];
 const k=nrm(t);if(cache[k])return cache[k];
-const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=ar&accept-language=es&viewbox=${BOX}&bounded=1&q=${encodeURIComponent(t)}`;
-const r=await fetch(u);if(!r.ok)throw new Error("geo");
+const m=t.match(/^\s*(.*?[a-záéíóúñü.].*?)\s+(?:n[°º.]?\s*)?(\d{1,5})\s*$/i);
+if(m){
+const exp=m[1].replace(/^\s*(av|avda)\.?\s+/i,"Avenida ").replace(/^\s*(bv|bvd|bvar|blvd)\.?\s+/i,"Boulevard ").replace(/^\s*(pje|psje)\.?\s+/i,"Pasaje ");
+const tries=/^(Avenida|Boulevard|Pasaje|Calle)\s/i.test(exp)?[exp]:[exp,"Avenida "+exp];
+for(const name of tries){
+const r=await fetch(`${NOM}&limit=40&polygon_geojson=1&polygon_threshold=0.00005&q=${encodeURIComponent(name+", Córdoba")}`);if(!r.ok)throw new Error("geo");
+const j=(await r.json()).filter(d=>d.geojson&&/LineString/.test(d.geojson.type));
+const exact=j.find(d=>d.address&&d.address.house_number===m[2]);
+if(exact)return cache[k]=[{n:short(exact),a:+exact.lat,o:+exact.lon}];
+const base=x=>nrm(x||"").replace(/^(avenida|av|calle|bulevar|bv|boulevard|pasaje|pje)\s+/,"");
+const qb=base(name),g={};
+for(const d of j){const b=base(d.name);if(b&&(b===qb||b.endsWith(" "+qb)||b.startsWith(qb+" ")||qb.endsWith(" "+b)))(g[nrm(d.name)]=g[nrm(d.name)]||[]).push(d)}
+const groups=Object.values(g).map(l=>({l,n:l.reduce((s,d)=>s+d.geojson.coordinates.flat(2).length,0)})).sort((x,y)=>y.n-x.n);
+for(const gr of groups){const c=byNumber(gr.l,+m[2],gr.l[0].name);if(c.length)return cache[k]=c}
+}
+}
+const r=await fetch(`${NOM}&limit=5&q=${encodeURIComponent(t)}`);if(!r.ok)throw new Error("geo");
 const j=await r.json();
 return cache[k]=j.map(d=>({n:short(d),a:+d.lat,o:+d.lon}));
 }
@@ -187,7 +225,7 @@ if(!navigator.geolocation){$("fromF").innerHTML='<span class="err">Tu navegador 
 $("fromF").textContent="Buscando tu ubicación…";
 navigator.geolocation.getCurrentPosition(p=>{$("from").value="Mi ubicación";S.from={n:"Mi ubicación",a:p.coords.latitude,o:p.coords.longitude,t:"Mi ubicación"};opts.from=[S.from];showF("from");if($("to").value.trim())$("f").requestSubmit()},()=>{$("fromF").innerHTML='<span class="err">No pude obtener tu ubicación. Revisá el permiso del navegador.</span>'},{enableHighAccuracy:true,timeout:10000});
 });
-if(HL)map.on("click",e=>{const n=`Punto en el mapa (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`;$("to").value=n;S.to={n:"Punto en el mapa",a:e.latlng.lat,o:e.latlng.lng,t:n};opts.to=[S.to];showF("to");if(S.from)route()});
+if(HL)map.on("click",e=>{const id=document.querySelector("input[name=mm]:checked").value,n=`Punto en el mapa (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`;$(id).value=n;S[id]={n:"Punto en el mapa",a:e.latlng.lat,o:e.latlng.lng,t:n};opts[id]=[S[id]];showF(id);if(S.from&&S.to)route();else{layer.clearLayers();pin(id==="to"?"#d6127e":"#13242e").setLatLng(e.latlng).addTo(layer)}});
 $("hora").addEventListener("change",price);$("dem").addEventListener("change",price);
 $("tar").addEventListener("input",e=>{const[,a,f]=e.target.id.split("-");const v=parseFloat(e.target.value);if(!isNaN(v)){T[a][f]=v;try{localStorage.setItem("tarifas-cba",JSON.stringify(T))}catch(_){}price()}});
 $("reset").addEventListener("click",()=>{T=JSON.parse(JSON.stringify(D));try{localStorage.removeItem("tarifas-cba")}catch(_){}for(const a in T)for(const f of F)$(`t-${a}-${f}`).value=T[a][f];price()});
